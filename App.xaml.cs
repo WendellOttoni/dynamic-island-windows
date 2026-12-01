@@ -12,18 +12,22 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // "--screenshots <pasta>": gera as imagens do README sem mostrar nada na tela e encerra.
+        // "--screenshots <pasta>" gera as imagens do README e "--demo <pasta>" os quadros da animação,
+        // sem mostrar nada na tela; depois o processo encerra.
         int shots = System.Array.IndexOf(e.Args, "--screenshots");
-        if (shots >= 0)
+        int frames = System.Array.IndexOf(e.Args, "--demo");
+        if (shots >= 0 || frames >= 0)
         {
-            string directory = shots + 1 < e.Args.Length ? e.Args[shots + 1] : "screenshots";
+            int flag = shots >= 0 ? shots : frames;
+            string directory = flag + 1 < e.Args.Length ? e.Args[flag + 1] : "screenshots";
             var demo = new MainWindow(demo: true) { Left = -20000, Top = -20000 };
             demo.Show();
             demo.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
             {
                 try
                 {
-                    demo.RenderScreenshots(directory);
+                    if (shots >= 0) demo.RenderScreenshots(directory);
+                    else demo.RenderDemo(directory);
                 }
                 catch (System.Exception error)
                 {

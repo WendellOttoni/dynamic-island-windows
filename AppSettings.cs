@@ -52,8 +52,13 @@ public sealed class AppSettings
         return new AppSettings();
     }
 
+    /// <summary>Preferências só em memória (modo de geração de imagens): nunca toca no arquivo do usuário.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Transient { get; set; }
+
     public void Save()
     {
+        if (Transient) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);

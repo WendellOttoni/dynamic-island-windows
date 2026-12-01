@@ -86,7 +86,7 @@ public partial class MainWindow : Window
     public MainWindow(bool demo = false)
     {
         _demo = demo;
-        _settings = demo ? new AppSettings() : AppSettings.Load();
+        _settings = demo ? new AppSettings { Transient = true } : AppSettings.Load();
         InitializeComponent();
         _view = _page = MainView;
         _cardW.Snap(MainView.Width);
@@ -191,6 +191,8 @@ public partial class MainWindow : Window
     /// <summary>Encosta a janela transparente na borda/alinhamento configurados do monitor escolhido.</summary>
     private void AnchorWindow()
     {
+        if (_demo) return; // no modo de imagens a janela fica fora da tela
+
         Rect area = SystemParameters.WorkArea;
         var displays = Native.GetDisplays();
         if (displays.Count > 0)
@@ -201,6 +203,17 @@ public partial class MainWindow : Window
                 (work.Right - work.Left) / _dpi, (work.Bottom - work.Top) / _dpi);
         }
 
+        Point origin = WindowOrigin(area);
+        Left = origin.X;
+        Top = origin.Y;
+
+        Topmost = false;
+        Topmost = true;
+    }
+
+    /// <summary>Canto superior esquerdo da janela para a borda/alinhamento atuais dentro de uma área de trabalho.</summary>
+    private Point WindowOrigin(Rect area)
+    {
         double Along(double start, double length) => _settings.Align switch
         {
             EdgeAlign.Start => start,
@@ -208,21 +221,19 @@ public partial class MainWindow : Window
             _ => start + length - WindowSize,
         };
 
-        Left = _settings.Dock switch
+        double x = _settings.Dock switch
         {
             DockSide.Left => area.Left,
             DockSide.Right => area.Right - WindowSize,
             _ => Along(area.Left, area.Width),
         };
-        Top = _settings.Dock switch
+        double y = _settings.Dock switch
         {
             DockSide.Top => area.Top,
             DockSide.Bottom => area.Bottom - WindowSize,
             _ => Along(area.Top, area.Height),
         };
-
-        Topmost = false;
-        Topmost = true;
+        return new Point(x, y);
     }
 
     /// <summary>Retângulo da ilha dentro da janela para um dado tamanho e afastamento da borda.</summary>
@@ -423,17 +434,25 @@ public partial class MainWindow : Window
 
         if (animate)
         {
-            old.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(110)));
-            view.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200))
+            if (_demo)
             {
-                BeginTime = TimeSpan.FromMilliseconds(90),
-            });
+                BeginDemoFade(old, view); // mesmo fade, mas avançado quadro a quadro
+            }
+            else
+            {
+                old.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(110)));
+                view.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(90),
+                });
+            }
             _cardW.Target = view.ActualWidth;
             _cardH.Target = view.ActualHeight;
             StartAnimation();
         }
         else
         {
+            _demoFades.Clear();
             old.BeginAnimation(OpacityProperty, null);
             view.BeginAnimation(OpacityProperty, null);
             old.Opacity = 0;
@@ -467,6 +486,7 @@ public partial class MainWindow : Window
     {
         if (_animating) return;
         _animating = true;
+        if (_demo) return; // no modo de imagens os quadros são avançados manualmente (Advance)
         _frameClock.Restart();
         CompositionTarget.Rendering += OnFrame;
     }
@@ -475,7 +495,12 @@ public partial class MainWindow : Window
     {
         double dt = Math.Min(_frameClock.Elapsed.TotalSeconds, 0.05);
         _frameClock.Restart();
+        Advance(dt);
+    }
 
+    /// <summary>Avança as molas em <paramref name="dt"/> segundos e reposiciona tudo.</summary>
+    private void Advance(double dt)
+    {
         double openDamping = _open.Target > 0.5 ? DampingOpen : DampingClose;
         const double step = 1.0 / 240;
         for (double t = 0; t < dt; t += step)
@@ -490,7 +515,7 @@ public partial class MainWindow : Window
         if (settled)
         {
             _animating = false;
-            CompositionTarget.Rendering -= OnFrame;
+            if (!_demo) CompositionTarget.Rendering -= OnFrame;
         }
 
         ApplyProgress();
@@ -680,7 +705,11 @@ public partial class MainWindow : Window
         if (glow != _glowOn)
         {
             _glowOn = glow;
-            if (glow)
+            if (glow && _demo)
+            {
+                PillGlow.Visibility = Visibility.Visible; // a opacidade é definida quadro a quadro
+            }
+            else if (glow)
             {
                 // Poucos quadros por segundo: é um app de fundo, a pulsação não pode custar CPU.
                 var pulse = new DoubleAnimation(0.3, 0.95, TimeSpan.FromSeconds(2))
@@ -1072,6 +1101,8 @@ public partial class MainWindow : Window
 
     private void UpdateIndicators()
     {
+        if (_demo) return; // o modo de imagens usa só dados de exemplo
+
         SetText(ClockText, DateTime.Now.ToString("HH:mm"));
         if (_open.Target != 0 && ReferenceEquals(_view, MainView)) UpdateProgress();
         TickTimer();

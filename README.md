@@ -1,7 +1,7 @@
 # Dynamic Island para Windows
 
 <p align="center">
-  <img src="docs/screenshots/midia.png" width="420" alt="Cartão aberto na página de mídia, com faixa, progresso e controles">
+  <img src="docs/demo.gif" width="800" alt="Demonstração: a pílula na borda abre o cartão, que passa pelas páginas de mídia, sistema, volume e timer, muda de cor e troca de borda">
 </p>
 
 Um hub flutuante minimalista, inspirado na Dynamic Island, que fica escondido na borda da tela do Windows como uma pequena pílula e se expande com animação de mola quando o mouse encosta nela.
@@ -10,17 +10,16 @@ Não tem barra de título, não aparece na barra de tarefas nem no Alt+Tab, e n�
 
 ## Telas
 
-| Recolhida na borda | Sistema |
+| Mídia | Sistema |
 |:---:|:---:|
-| <img src="docs/screenshots/pilula.png" width="300" alt="Pílula recolhida na borda direita, acesa em verde com música tocando"> | <img src="docs/screenshots/sistema.png" width="340" alt="Página Sistema com CPU, memória, disco, rede e processos"> |
+| <img src="docs/screenshots/midia.png" width="340" alt="Página de mídia com faixa, progresso e controles"> | <img src="docs/screenshots/sistema.png" width="340" alt="Página Sistema com CPU, memória, disco, rede e processos"> |
 | **Volume** | **Timer** |
 | <img src="docs/screenshots/volume.png" width="340" alt="Página Volume com controle geral e por aplicativo"> | <img src="docs/screenshots/timer.png" width="340" alt="Página Timer com durações prontas"> |
 
-<p align="center">
-  <img src="docs/screenshots/configuracoes.png" width="340" alt="Tela de configurações com posição, cor, transparência e opções de comportamento">
-</p>
+| **Configurações** | **Recolhida na borda** |
+| <img src="docs/screenshots/configuracoes.png" width="340" alt="Tela de configurações com posição, cor, transparência e opções de comportamento"> | <img src="docs/screenshots/pilula.png" width="300" alt="Pílula recolhida na borda direita, acesa em verde com música tocando"> |
 
-As imagens usam dados de exemplo e são geradas pelo próprio aplicativo (veja [Gerar as imagens](#gerar-as-imagens)).
+A animação e as imagens usam dados de exemplo e são geradas pelo próprio aplicativo (veja [Gerar as imagens](#gerar-as-imagens)).
 ## Recursos
 
 - **Mídia** — título, artista e capa do que estiver tocando no Windows (Spotify, navegadores, players), com Voltar / Play-Pause / Avançar, barra de progresso clicável e troca de fonte quando há mais de um app tocando.
@@ -73,12 +72,21 @@ O executável não é assinado digitalmente; o Windows SmartScreen pode exibir u
 
 ## Gerar as imagens
 
-As capturas deste README não são tiradas da tela. O aplicativo tem um modo que desenha cada página direto em arquivos PNG, com dados de exemplo e sem exibir nada:
+A animação e as capturas deste README não são gravadas da tela. O aplicativo tem dois modos que desenham a interface direto em arquivos PNG, com dados de exemplo e sem exibir nada nem alterar o sistema:
 
 ```powershell
 dotnet build -c Release
-.\bin\Release\net10.0-windows10.0.19041.0\DynamicIsland.exe --screenshots docs\screenshots
+$exe = ".\bin\Release\net10.0-windows10.0.19041.0\DynamicIsland.exe"
+
+# Imagens estáticas de cada página
+& $exe --screenshots docs\screenshots
+
+# Animação: um roteiro conduz a interface real sobre uma área de trabalho fictícia
+& $exe --demo quadros
+ffmpeg -framerate 20 -i quadros\f_%05d.png -vf "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" docs\demo.gif
 ```
+
+Os dois comandos do aplicativo retornam antes de terminar; aguarde o processo encerrar (a animação leva cerca de um minuto) antes de rodar o `ffmpeg`.
 
 ## Configurações
 
@@ -100,6 +108,7 @@ As preferências ficam em `%AppData%\DynamicIsland\settings.json`. A opção "In
 |---|---|
 | `MainWindow.xaml` / `.cs` | Janela, animação de mola, páginas e configurações |
 | `MainWindow.Screenshots.cs` | Geração das imagens do README com dados de exemplo |
+| `MainWindow.Demo.cs` | Roteiro e desenho dos quadros da animação do README |
 | `MediaService.cs` | Sessão de mídia do Windows (SMTC) |
 | `AudioMixer.cs` | Volume geral e por aplicativo (Core Audio) |
 | `SystemInfo.cs` | Bateria, volume, CPU, memória, disco e temperatura |
