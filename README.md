@@ -6,19 +6,24 @@ Não tem barra de título, não aparece na barra de tarefas nem no Alt+Tab, e n�
 
 ## Recursos
 
-- **Mídia** — título, artista e capa do que estiver tocando no Windows (Spotify, navegadores, players), com Voltar / Play-Pause / Avançar e barra de progresso clicável.
-- **Sistema** — uso de CPU, memória e disco em anéis, atualizados a cada segundo. A temperatura aparece apenas em máquinas que a expõem ao Windows sem driver adicional.
+- **Mídia** — título, artista e capa do que estiver tocando no Windows (Spotify, navegadores, players), com Voltar / Play-Pause / Avançar, barra de progresso clicável e troca de fonte quando há mais de um app tocando.
+- **Sistema** — CPU, memória e disco em anéis, velocidade de download/upload e os três programas que mais usam CPU. A temperatura aparece apenas em máquinas que a expõem ao Windows sem driver adicional.
 - **Volume** — volume geral e de cada aplicativo que está emitindo áudio, com silenciar individual.
-- **Indicadores** — relógio, volume e bateria.
-- **Posição configurável** — 12 pontos de ancoragem (início, centro e fim de cada borda), com a animação crescendo a partir da borda escolhida.
+- **Timer** — contagem regressiva com durações prontas; avisa com som e abre o cartão ao terminar.
+- **Pílula viva** — recolhida, a pílula pulsa quando há música tocando e mostra o tempo restante do timer. Ao trocar de faixa, o cartão abre sozinho por alguns segundos (opcional).
+- **Posição configurável** — 12 pontos de ancoragem (início, centro e fim de cada borda) e escolha de monitor, com a animação crescendo a partir da borda escolhida.
 - **Aparência** — cor de fundo e nível de transparência.
+- **Discreta** — some sozinha quando há um app em tela cheia, e o atraso de abertura (ajustável) evita que ela abra quando o mouse só passa pela borda.
 - **Bandeja do sistema** — reiniciar posição, iniciar com o Windows e fechar.
 
 O cartão ajusta o próprio tamanho ao conteúdo de cada página. Para trocar de página, use os pontinhos no rodapé do cartão ou a rodinha do mouse.
 
 ## Download
 
-Baixe o `DynamicIsland.exe` na página de [Releases](https://github.com/WendellOttoni/dynamic-island-windows/releases) e execute. É um arquivo único, para Windows 10/11 de 64 bits, que não exige instalar o .NET.
+Na página de [Releases](https://github.com/WendellOttoni/dynamic-island-windows/releases) há dois arquivos, ambos para Windows 10/11 de 64 bits:
+
+- `DynamicIsland.exe` — funciona em qualquer máquina, sem instalar nada (maior e usa mais memória).
+- `DynamicIsland-requer-dotnet10.exe` — bem menor e mais leve, mas exige o [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) instalado.
 
 O executável não é assinado digitalmente; o Windows SmartScreen pode exibir um aviso na primeira execução ("Mais informações" → "Executar assim mesmo").
 
@@ -55,7 +60,6 @@ As preferências ficam em `%AppData%\DynamicIsland\settings.json`. A opção "In
 
 ## Limitações conhecidas
 
-- A pílula fica sempre no monitor principal.
 - Os efeitos de desfoque (vidro/fosco) estão desativados no código: o desfoque do sistema não acompanha o formato do cartão na técnica de janela atual.
 - Voltar/Avançar e a barra de progresso dependem do que o aplicativo de mídia informa ao Windows; alguns sites não informam duração nem aceitam o comando de pular.
 - Navegadores aparecem como um único item no volume por aplicativo (o Windows enxerga o processo, não a aba).
@@ -75,3 +79,4 @@ As preferências ficam em `%AppData%\DynamicIsland\settings.json`. A opção "In
 | `AppSettings.cs` | Leitura e gravação das preferências |
 | `StartupManager.cs` | Inicialização com o Windows |
 | `TrayIcon.cs` | Ícone e menu da bandeja |
+| `Native.cs` | Monitores, detecção de tela cheia, ícones e memória |

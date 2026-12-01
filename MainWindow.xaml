@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Dynamic Island"
-        Width="480" Height="480"
+        Width="520" Height="520"
         WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ShowActivated="False" Focusable="False"
@@ -184,7 +184,7 @@
     </Window.Resources>
 
     <!-- Tudo aqui é posicionado pelo código (MainWindow.ApplyProgress), conforme a borda escolhida. -->
-    <Grid>
+    <Grid x:Name="Root">
         <!-- Sombra: renderizada uma única vez em bitmap e só escalada na animação -->
         <Grid x:Name="ShadowHost" Width="400" Height="220"
               HorizontalAlignment="Left" VerticalAlignment="Top"
@@ -217,6 +217,14 @@
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
+
+            <!-- Indicadores visíveis só com a ilha recolhida: música tocando (pulsa) e timer (preenchimento) -->
+            <Grid x:Name="PillLayer" IsHitTestVisible="False">
+                <Border x:Name="PillGlow" Margin="1.5" CornerRadius="3" Background="#5FD6A2"
+                        Opacity="0" Visibility="Collapsed" />
+                <Border x:Name="PillTimer" Margin="1.5" CornerRadius="3" Background="#FFC857"
+                        Visibility="Collapsed" />
+            </Grid>
 
             <!-- Cada "tela" fica no Canvas com seu tamanho natural; o cartão anima até esse tamanho. -->
             <Canvas x:Name="ViewHost" Opacity="0" IsHitTestVisible="False">
@@ -263,7 +271,14 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
+
+                            <!-- Só aparece com mais de uma fonte de mídia aberta -->
+                            <Button x:Name="SourceButton" Grid.Column="2" Style="{StaticResource MediaButton}"
+                                    Content="&#xE8AB;" FontSize="13" Width="30" Margin="4,0,-6,0"
+                                    Foreground="{StaticResource Muted}" Visibility="Collapsed"
+                                    Click="OnCycleSource" />
 
                             <Border Width="42" Height="42" CornerRadius="10" Background="#1AFFFFFF">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="16"
@@ -381,6 +396,27 @@
                             </StackPanel>
                         </Grid>
 
+                        <Border Height="1" Background="#22FFFFFF" Margin="0,8,0,8" />
+
+                        <!-- Rede -->
+                        <Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE896;" FontSize="12"
+                                           Foreground="#5BB8FF" VerticalAlignment="Center" />
+                                <TextBlock x:Name="NetDownText" Text="–" Foreground="White" FontSize="12"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE898;" FontSize="12"
+                                           Foreground="#B69CFF" VerticalAlignment="Center" />
+                                <TextBlock x:Name="NetUpText" Text="–" Foreground="White" FontSize="12"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Processos mais pesados: as linhas são criadas no código -->
+                        <StackPanel x:Name="ProcessList" Margin="0,8,0,4" />
+
                         <Grid>
                             <StackPanel x:Name="SystemDots" Orientation="Horizontal" HorizontalAlignment="Left"
                                         VerticalAlignment="Center" Margin="-5,0,0,0" />
@@ -441,6 +477,41 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- ===== Página do timer ===== -->
+                <Grid x:Name="TimerView" Width="320" Opacity="0" IsHitTestVisible="False">
+                    <Grid.CacheMode>
+                        <BitmapCache x:Name="TimerCache" SnapsToDevicePixels="True" />
+                    </Grid.CacheMode>
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
+
+                    <StackPanel Margin="18,13,18,9">
+                        <TextBlock x:Name="TimerTitle" Text="Timer" Foreground="White" FontSize="13"
+                                   FontWeight="SemiBold" />
+                        <TextBlock x:Name="TimerText" Text="25:00" Foreground="White" FontSize="40"
+                                   FontWeight="Light" HorizontalAlignment="Center" Margin="0,2,0,6" />
+                        <!-- Durações prontas, criadas no código -->
+                        <StackPanel x:Name="TimerPresets" Orientation="Horizontal" HorizontalAlignment="Center" />
+
+                        <Grid Margin="0,8,0,0">
+                            <StackPanel x:Name="TimerDots" Orientation="Horizontal" HorizontalAlignment="Left"
+                                        VerticalAlignment="Center" Margin="-5,0,0,0" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button x:Name="TimerStartButton" Style="{StaticResource MediaButton}"
+                                        Content="&#xE768;" FontSize="16" ToolTip="Iniciar / pausar"
+                                        Click="OnTimerToggle" />
+                                <Button Style="{StaticResource MediaButton}" Content="&#xE72C;"
+                                        ToolTip="Zerar" Click="OnTimerReset" />
+                            </StackPanel>
+                            <Button Style="{StaticResource MediaButton}" Content="&#xE713;" FontSize="13"
+                                    Width="30" Margin="0,0,-6,0" HorizontalAlignment="Right"
+                                    Foreground="{StaticResource Muted}"
+                                    ToolTip="Configurações" Click="OnOpenSettings" />
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
                 <!-- ===== Tela de configurações (altura automática) ===== -->
                 <StackPanel x:Name="SettingsView" Width="320" Opacity="0" IsHitTestVisible="False">
                     <StackPanel.CacheMode>
@@ -472,11 +543,20 @@
 
                     <Border Height="1" Background="#22FFFFFF" Margin="20,0" />
 
-                    <!-- Aparência: os controles são criados no código -->
-                    <TextBlock Text="Aparência" Foreground="{StaticResource Muted}" FontSize="12" Margin="20,10,20,6" />
-                    <UniformGrid x:Name="EffectChips" Rows="1" Margin="18,0" />
-                    <StackPanel x:Name="ColorSwatches" Orientation="Horizontal" HorizontalAlignment="Center"
-                                Margin="0,10,0,4" />
+                    <!-- Monitor: só aparece com mais de um conectado; os botões são criados no código -->
+                    <Grid x:Name="MonitorRow" Margin="20,8,20,0" Height="28" Visibility="Collapsed">
+                        <TextBlock Text="Monitor" Foreground="White" FontSize="12" VerticalAlignment="Center" />
+                        <StackPanel x:Name="MonitorChips" Orientation="Horizontal" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- Aparência -->
+                    <UniformGrid x:Name="EffectChips" Rows="1" Margin="18,8,18,0" />
+                    <Grid Margin="20,8,20,2" Height="28">
+                        <TextBlock Text="Cor" Foreground="White" FontSize="12" VerticalAlignment="Center" />
+                        <StackPanel x:Name="ColorSwatches" Orientation="Horizontal" HorizontalAlignment="Right"
+                                    Margin="0,0,-4,0" />
+                    </Grid>
                     <Grid Margin="20,0,20,8" Height="26">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="92" />
@@ -493,7 +573,19 @@
 
                     <Border Height="1" Background="#22FFFFFF" Margin="20,0" />
 
-                    <Grid Margin="20,10,20,16">
+                    <Grid Margin="20,8,20,0" Height="28">
+                        <TextBlock Text="Abertura" Foreground="White" FontSize="12" VerticalAlignment="Center"
+                                   ToolTip="Quanto tempo o mouse precisa ficar na borda antes de abrir" />
+                        <StackPanel x:Name="DelayChips" Orientation="Horizontal" HorizontalAlignment="Right"
+                                    VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Margin="20,4,20,0" Height="28">
+                        <TextBlock Text="Mostrar ao trocar de faixa" Foreground="White" FontSize="12"
+                                   VerticalAlignment="Center" />
+                        <CheckBox x:Name="PeekToggle" Style="{StaticResource ToggleSwitch}"
+                                  HorizontalAlignment="Right" Click="OnPeekToggleClick" />
+                    </Grid>
+                    <Grid Margin="20,4,20,14" Height="28">
                         <TextBlock Text="Iniciar com o Windows" Foreground="White" FontSize="12"
                                    VerticalAlignment="Center" />
                         <CheckBox x:Name="StartupToggle" Style="{StaticResource ToggleSwitch}"

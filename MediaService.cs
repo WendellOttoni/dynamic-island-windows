@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -18,6 +19,10 @@ public sealed record MediaState(bool HasSession, string Title, string Artist, bo
     public DateTimeOffset LastUpdated { get; init; }
     public double Rate { get; init; } = 1;
     public bool CanSeek { get; init; }
+
+    /// <summary>App de onde vem a mídia e quantas fontes estão abertas ao mesmo tempo.</summary>
+    public string SourceName { get; init; } = "";
+    public int SourceCount { get; init; }
 
     public TimeSpan Duration => End - Start;
 
@@ -43,6 +48,8 @@ public sealed class MediaService
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
     private volatile MediaState _last = MediaState.Empty;
+    private string? _pinnedSource;
+    private int _sourceCount;
 
     /// <summary>Disparado (em qualquer thread) quando a mídia atual muda.</summary>
     public event Action<MediaState>? Changed;
@@ -53,6 +60,7 @@ public sealed class MediaService
         {
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             _manager.CurrentSessionChanged += (_, _) => Attach();
+            _manager.SessionsChanged += (_, _) => Attach();
             Attach();
         }
         catch
@@ -72,8 +80,19 @@ public sealed class MediaService
                 _session.TimelinePropertiesChanged -= OnTimelineChanged;
             }
 
-            try { _session = _manager?.GetCurrentSession(); }
-            catch { _session = null; }
+            try
+            {
+                // Fonte escolhida pelo usuário, se ainda existir; senão a que o Windows considera atual.
+                var sessions = _manager?.GetSessions();
+                _sourceCount = sessions?.Count ?? 0;
+                _session = sessions?.FirstOrDefault(s => s.SourceAppUserModelId == _pinnedSource)
+                           ?? _manager?.GetCurrentSession();
+            }
+            catch
+            {
+                _session = null;
+                _sourceCount = 0;
+            }
 
             if (_session is not null)
             {
@@ -84,6 +103,54 @@ public sealed class MediaService
         }
 
         _ = RefreshAsync();
+    }
+
+    /// <summary>Passa a controlar a próxima fonte de mídia aberta (Spotify → navegador → …).</summary>
+    public void CycleSource()
+    {
+        try
+        {
+            var sessions = _manager?.GetSessions();
+            if (sessions is null || sessions.Count < 2) return;
+
+            string? current = _session?.SourceAppUserModelId;
+            int index = 0;
+            for (int i = 0; i < sessions.Count; i++)
+                if (sessions[i].SourceAppUserModelId == current) index = i;
+
+            _pinnedSource = sessions[(index + 1) % sessions.Count].SourceAppUserModelId;
+            Attach();
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>Nome legível a partir do identificador do app (ex.: "SpotifyAB.SpotifyMusic_…!Spotify").</summary>
+    private static string FriendlySource(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return "";
+
+        string lower = id.ToLowerInvariant();
+        (string Match, string Name)[] known =
+        {
+            ("spotify", "Spotify"), ("chrome", "Chrome"), ("msedge", "Edge"), ("firefox", "Firefox"),
+            ("308046b0af4a39cb", "Firefox"), ("brave", "Brave"), ("opera", "Opera"), ("vlc", "VLC"),
+            ("zunemusic", "Media Player"), ("zunevideo", "Filmes e TV"), ("itunes", "iTunes"),
+            ("applemusic", "Apple Music"), ("deezer", "Deezer"), ("tidal", "TIDAL"),
+        };
+        foreach (var (match, name) in known)
+            if (lower.Contains(match)) return name;
+
+        string text = id;
+        int bang = text.LastIndexOf('!');
+        if (bang >= 0 && bang < text.Length - 1) text = text[(bang + 1)..];
+        int underscore = text.IndexOf('_');
+        if (underscore > 0) text = text[..underscore];
+        if (text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) text = text[..^4];
+        int dot = text.LastIndexOf('.');
+        if (dot >= 0 && dot < text.Length - 1) text = text[(dot + 1)..];
+        return text.Length > 0 ? char.ToUpperInvariant(text[0]) + text[1..] : "";
     }
 
     private void OnSessionChanged(GlobalSystemMediaTransportControlsSession sender, object args) => _ = RefreshAsync();
@@ -178,7 +245,12 @@ public sealed class MediaService
 
             if (!ReferenceEquals(session, _session)) return; // sessão trocou durante a leitura
 
-            Publish(WithTimeline(new MediaState(true, props.Title ?? "", props.Artist ?? "", playing, art), session));
+            var state = new MediaState(true, props.Title ?? "", props.Artist ?? "", playing, art)
+            {
+                SourceName = FriendlySource(session.SourceAppUserModelId),
+                SourceCount = _sourceCount,
+            };
+            Publish(WithTimeline(state, session));
         }
         catch
         {

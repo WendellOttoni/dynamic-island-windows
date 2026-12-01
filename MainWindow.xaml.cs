@@ -18,7 +18,7 @@ namespace DynamicIsland;
 public partial class MainWindow : Window
 {
     // Geometria (em DIPs)
-    private const double WindowSize = 480;     // janela transparente fixa; a ilha se move dentro dela
+    private const double WindowSize = 520;    // janela transparente fixa; a ilha se move dentro dela
     private const double PillThickness = 8, PillLength = 80;
     private const double PillRadius = 4, CardRadius = 28;
     private const double EdgeGap = 10;          // distância do cartão aberto até a borda da tela
@@ -57,9 +57,26 @@ public partial class MainWindow : Window
     private bool _blurOn;
     private bool _updatingAppearanceUi;
     private (int, int, int, int, int) _lastRegion;
-    private (DockSide Dock, EdgeAlign Align)? _pendingMove;
+    private Action? _pendingMove;       // mudança de posição/monitor aguardando a ilha recolher
     private DateTime _holdOpenUntil;
     private DateTime? _mouseLeftAt;
+    private DateTime? _enteredZoneAt;   // quando o mouse encostou na pílula (atraso de abertura)
+    private int _mouseTick;
+    private bool _suppressed;           // escondida porque há um app em tela cheia
+    private readonly DispatcherTimer _trimTimer;
+    private string? _lastTrackKey;
+    private bool _glowOn;
+    private readonly List<(Border Chip, int Value)> _delayChips = new();
+    private readonly List<(Border Chip, int Value)> _monitorChips = new();
+    private readonly List<(Border Chip, int Value)> _presetChips = new();
+    private readonly List<(TextBlock Name, TextBlock Cpu, TextBlock Mem)> _processRows = new();
+
+    // Timer
+    private TimeSpan _timerDuration = TimeSpan.FromMinutes(25);
+    private TimeSpan _timerLeft = TimeSpan.FromMinutes(25);
+    private DateTime _timerEndsAt;
+    private bool _timerRunning;
+    private bool _timerDone;
     private IntPtr _hwnd;
     private int _infoTick;
     private bool _infoBusy;
@@ -73,11 +90,24 @@ public partial class MainWindow : Window
         BuildPositionMarkers();
         BuildPageDots();
         BuildAppearanceControls();
+        BuildBehaviorControls();
+        BuildProcessRows();
+        BuildTimerPresets();
+        UpdateTimerUi();
+
+        // Recolhida há alguns segundos: devolve memória ao sistema.
+        _trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _trimTimer.Tick += (_, _) =>
+        {
+            _trimTimer.Stop();
+            if (_open.Value == 0 && _open.Target == 0) Native.TrimWorkingSet();
+        };
 
         // Qualquer tela que mude de tamanho faz o cartão acompanhar.
         MainView.SizeChanged += OnViewSizeChanged;
         SystemView.SizeChanged += OnViewSizeChanged;
         VolumeView.SizeChanged += OnViewSizeChanged;
+        TimerView.SizeChanged += OnViewSizeChanged;
         SettingsView.SizeChanged += OnViewSizeChanged;
 
         _mouseTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
@@ -104,8 +134,8 @@ public partial class MainWindow : Window
         SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
 
         _dpi = VisualTreeHelper.GetDpi(this).DpiScaleX; // caches nítidos em telas com escala
-        MainCache.RenderAtScale = SystemCache.RenderAtScale =
-            VolumeCache.RenderAtScale = SettingsCache.RenderAtScale = _dpi;
+        MainCache.RenderAtScale = SystemCache.RenderAtScale = VolumeCache.RenderAtScale =
+            TimerCache.RenderAtScale = SettingsCache.RenderAtScale = _dpi;
 
         AnchorWindow();
         ApplyAppearance();
@@ -113,6 +143,7 @@ public partial class MainWindow : Window
 
         _mouseTimer.Start();
         _infoTimer.Start();
+        _trimTimer.Start(); // a inicialização deixa muita memória de trabalho sobrando
         _ = _media.StartAsync();
     }
 
@@ -132,15 +163,34 @@ public partial class MainWindow : Window
             return;
         }
 
-        _pendingMove = (dock, align);
         UpdateMarkers(dock, align);
+        RequestMove(() =>
+        {
+            _settings.Dock = dock;
+            _settings.Align = align;
+        });
+    }
+
+    /// <summary>Agenda uma mudança de lugar: ela é aplicada quando a ilha terminar de recolher.</summary>
+    private void RequestMove(Action apply)
+    {
+        _pendingMove = apply;
         SetExpanded(false);
     }
 
-    /// <summary>Encosta a janela transparente na borda/alinhamento configurados do monitor principal.</summary>
+    /// <summary>Encosta a janela transparente na borda/alinhamento configurados do monitor escolhido.</summary>
     private void AnchorWindow()
     {
         Rect area = SystemParameters.WorkArea;
+        var displays = Native.GetDisplays();
+        if (displays.Count > 0)
+        {
+            // Coordenadas do Windows em pixels → unidades do WPF.
+            Native.Rect32 work = displays[Math.Clamp(_settings.Monitor, 0, displays.Count - 1)].WorkArea;
+            area = new Rect(work.Left / _dpi, work.Top / _dpi,
+                (work.Right - work.Left) / _dpi, (work.Bottom - work.Top) / _dpi);
+        }
+
         double Along(double start, double length) => _settings.Align switch
         {
             EdgeAlign.Start => start,
@@ -202,6 +252,10 @@ public partial class MainWindow : Window
     private void TrackMouse()
     {
         if (_pendingMove is not null) return; // no meio de uma troca de posição
+
+        if (++_mouseTick % 16 == 0) UpdateFullscreenState(); // a cada ~0,5 s
+        if (_suppressed) return;
+
         if (!GetCursorPos(out POINT cursor) || !GetWindowRect(_hwnd, out RECT win)) return;
 
         double scale = (win.Right - win.Left) / WindowSize;   // pixels físicos por DIP
@@ -214,7 +268,19 @@ public partial class MainWindow : Window
                 : IslandRect(PillLength, PillThickness, 0);
             if (IsVerticalDock) pill.Inflate(2, 10); else pill.Inflate(10, 2);
 
-            if (pill.Contains(mouse)) SetExpanded(true);
+            if (!pill.Contains(mouse))
+            {
+                _enteredZoneAt = null;
+                return;
+            }
+
+            // Só abre se o mouse ficar um instante na borda (quem está só de passagem não dispara).
+            _enteredZoneAt ??= DateTime.UtcNow;
+            if ((DateTime.UtcNow - _enteredZoneAt.Value).TotalMilliseconds >= _settings.OpenDelayMs)
+            {
+                _enteredZoneAt = null;
+                SetExpanded(true);
+            }
             return;
         }
 
@@ -239,8 +305,40 @@ public partial class MainWindow : Window
     {
         _mouseLeftAt = null;
         _open.Target = expanded ? 1 : 0;
-        if (expanded) UpdateIndicators();
+        if (expanded)
+        {
+            _trimTimer.Stop();
+            UpdateIndicators();
+        }
+        UpdatePillIndicators();
         StartAnimation();
+    }
+
+    /// <summary>Abre o cartão sozinho por alguns segundos em uma tela específica (troca de faixa, fim do timer).</summary>
+    private void Peek(FrameworkElement view, double seconds)
+    {
+        if (_suppressed || _pendingMove is not null) return;
+        if (_open.Target == 0 && !ReferenceEquals(_view, view)) ShowView(view, animate: false);
+
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(seconds);
+        if (until > _holdOpenUntil) _holdOpenUntil = until;
+        if (_open.Target == 0) SetExpanded(true);
+    }
+
+    /// <summary>Esconde a ilha enquanto um jogo, vídeo ou apresentação ocupa a tela inteira.</summary>
+    private void UpdateFullscreenState()
+    {
+        bool fullscreen = Native.IsFullscreenForeground(_hwnd);
+        if (fullscreen == _suppressed) return;
+
+        _suppressed = fullscreen;
+        if (fullscreen)
+        {
+            _holdOpenUntil = default;
+            _enteredZoneAt = null;
+            if (_open.Target != 0) SetExpanded(false);
+        }
+        Root.Visibility = fullscreen ? Visibility.Hidden : Visibility.Visible;
     }
 
     // ---------- Telas ----------
@@ -270,9 +368,9 @@ public partial class MainWindow : Window
     /// <summary>Pontinhos de navegação no rodapé de cada página.</summary>
     private void BuildPageDots()
     {
-        _pages = new FrameworkElement[] { MainView, SystemView, VolumeView };
-        string[] names = { "Mídia", "Sistema", "Volume" };
-        StackPanel[] hosts = { MainDots, SystemDots, VolumeDots };
+        _pages = new FrameworkElement[] { MainView, SystemView, VolumeView, TimerView };
+        string[] names = { "Mídia", "Sistema", "Volume", "Timer" };
+        StackPanel[] hosts = { MainDots, SystemDots, VolumeDots, TimerDots };
 
         for (int host = 0; host < hosts.Length; host++)
         {
@@ -393,15 +491,15 @@ public partial class MainWindow : Window
     {
         if (_open.Value != 0) return;
 
-        if (_pendingMove is var (dock, align))
+        if (_pendingMove is { } applyMove)
         {
-            // Totalmente recolhida: troca de borda e reabre no novo lugar por alguns segundos.
+            // Totalmente recolhida: troca de lugar e reabre lá por alguns segundos.
             _pendingMove = null;
-            _settings.Dock = dock;
-            _settings.Align = align;
+            applyMove();
             _settings.Save();
             AnchorWindow();
-            UpdateMarkers(dock, align);
+            UpdateMarkers(_settings.Dock, _settings.Align);
+            UpdateBehaviorControls();
             ApplyProgress();
             _holdOpenUntil = DateTime.UtcNow + MovePreview;
             SetExpanded(true);
@@ -409,6 +507,14 @@ public partial class MainWindow : Window
         else
         {
             ShowView(_page, animate: false); // da próxima vez abre na última página, não nas configurações
+            if (_timerDone)
+            {
+                _timerDone = false;
+                UpdateTimerUi();
+            }
+            UpdatePillIndicators();
+            _trimTimer.Stop();
+            _trimTimer.Start();
         }
     }
 
@@ -443,7 +549,9 @@ public partial class MainWindow : Window
         PlaceView(MainView, width, height, fx, fy);
         PlaceView(SystemView, width, height, fx, fy);
         PlaceView(VolumeView, width, height, fx, fy);
+        PlaceView(TimerView, width, height, fx, fy);
         PlaceView(SettingsView, width, height, fx, fy);
+        PillLayer.Opacity = 1 - Math.Clamp(p * 4, 0, 1); // some logo no começo da abertura
         ViewHost.Opacity = Math.Clamp((p - 0.35) / 0.5, 0, 1);
         ViewHost.IsHitTestVisible = p > 0.9;
     }
@@ -551,6 +659,208 @@ public partial class MainWindow : Window
         PositionLabel.Text = $"{edge} · {where}";
     }
 
+    // ---------- Pílula viva ----------
+
+    /// <summary>Com a ilha recolhida: pulsa em verde se há música tocando; mostra o tempo restante se há timer.</summary>
+    private void UpdatePillIndicators()
+    {
+        bool collapsed = _open.Target == 0;
+        bool glow = collapsed && !_timerRunning && _mediaState.HasSession && _mediaState.IsPlaying;
+
+        if (glow != _glowOn)
+        {
+            _glowOn = glow;
+            if (glow)
+            {
+                // Poucos quadros por segundo: é um app de fundo, a pulsação não pode custar CPU.
+                var pulse = new DoubleAnimation(0.3, 0.95, TimeSpan.FromSeconds(2))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever,
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                };
+                // Cada quadro redesenha a janela transparente inteira, então a taxa fica baixa de propósito:
+                // medido, a pulsação custa cerca de 1% de um núcleo com música tocando.
+                Timeline.SetDesiredFrameRate(pulse, 5);
+                PillGlow.Visibility = Visibility.Visible;
+                PillGlow.BeginAnimation(OpacityProperty, pulse);
+            }
+            else
+            {
+                PillGlow.BeginAnimation(OpacityProperty, null);
+                PillGlow.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        PillTimer.Visibility = _timerRunning ? Visibility.Visible : Visibility.Collapsed;
+        if (!_timerRunning) return;
+
+        // A barra amarela encolhe conforme o tempo passa, ao longo do comprimento da pílula.
+        double fraction = _timerDuration > TimeSpan.Zero
+            ? Math.Clamp(_timerLeft.TotalSeconds / _timerDuration.TotalSeconds, 0, 1)
+            : 0;
+        double length = (PillLength - 3) * fraction;
+        if (IsVerticalDock)
+        {
+            PillTimer.HorizontalAlignment = HorizontalAlignment.Stretch;
+            PillTimer.VerticalAlignment = VerticalAlignment.Bottom;
+            PillTimer.Width = double.NaN;
+            PillTimer.Height = length;
+        }
+        else
+        {
+            PillTimer.HorizontalAlignment = HorizontalAlignment.Left;
+            PillTimer.VerticalAlignment = VerticalAlignment.Stretch;
+            PillTimer.Width = length;
+            PillTimer.Height = double.NaN;
+        }
+    }
+
+    // ---------- Timer ----------
+
+    private void BuildTimerPresets()
+    {
+        foreach (int minutes in new[] { 5, 15, 25, 50 })
+        {
+            Border chip = MakeChip($"{minutes} min", () =>
+            {
+                _timerDuration = _timerLeft = TimeSpan.FromMinutes(minutes);
+                _timerRunning = false;
+                _timerDone = false;
+                UpdateTimerUi();
+            });
+            TimerPresets.Children.Add(chip);
+            _presetChips.Add((chip, minutes));
+        }
+    }
+
+    private void OnTimerToggle(object sender, RoutedEventArgs e)
+    {
+        if (_timerRunning)
+        {
+            _timerLeft = _timerEndsAt - DateTime.UtcNow;
+            _timerRunning = false;
+        }
+        else
+        {
+            if (_timerLeft <= TimeSpan.Zero) _timerLeft = _timerDuration;
+            _timerEndsAt = DateTime.UtcNow + _timerLeft;
+            _timerRunning = true;
+        }
+        _timerDone = false;
+        UpdateTimerUi();
+    }
+
+    private void OnTimerReset(object sender, RoutedEventArgs e)
+    {
+        _timerRunning = false;
+        _timerDone = false;
+        _timerLeft = _timerDuration;
+        UpdateTimerUi();
+    }
+
+    /// <summary>Chamado uma vez por segundo.</summary>
+    private void TickTimer()
+    {
+        if (!_timerRunning) return;
+
+        _timerLeft = _timerEndsAt - DateTime.UtcNow;
+        if (_timerLeft <= TimeSpan.Zero)
+        {
+            _timerRunning = false;
+            _timerDone = true;
+            _timerLeft = _timerDuration;
+            UpdateTimerUi();
+            Native.PlayAlert();
+            Peek(TimerView, 6);
+            return;
+        }
+        UpdateTimerUi();
+    }
+
+    private void UpdateTimerUi()
+    {
+        var shown = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, _timerLeft.TotalSeconds)));
+        SetText(TimerText, _timerDone ? "00:00" : shown.ToString(shown.TotalHours >= 1 ? @"h\:mm\:ss" : @"mm\:ss"));
+        SetText(TimerTitle, _timerDone ? "Tempo esgotado" : "Timer");
+        TimerStartButton.Content = _timerRunning ? "" : "";
+
+        foreach (var (chip, minutes) in _presetChips)
+            StyleChip(chip, Math.Abs(_timerDuration.TotalMinutes - minutes) < 0.01);
+
+        UpdatePillIndicators();
+    }
+
+    // ---------- Configurações: comportamento ----------
+
+    private Border MakeChip(string text, Action onClick)
+    {
+        var chip = new Border
+        {
+            Height = 24,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(10, 0, 10, 0),
+            Margin = new Thickness(4, 0, 0, 0),
+            Cursor = Cursors.Hand,
+            Child = new TextBlock { Text = text, FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+        };
+        chip.MouseLeftButtonUp += (_, _) => onClick();
+        return chip;
+    }
+
+    private static void StyleChip(Border chip, bool selected)
+    {
+        chip.Background = selected ? Brushes.White : ChipIdle;
+        var label = (TextBlock)chip.Child;
+        label.Foreground = selected ? Brushes.Black : Brushes.White;
+        label.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+    }
+
+    private void BuildBehaviorControls()
+    {
+        foreach (var (label, ms) in new[] { ("Imediata", 0), ("Curta", 150), ("Longa", 400) })
+        {
+            Border chip = MakeChip(label, () =>
+            {
+                _settings.OpenDelayMs = ms;
+                _settings.Save();
+                UpdateBehaviorControls();
+            });
+            DelayChips.Children.Add(chip);
+            _delayChips.Add((chip, ms));
+        }
+
+        int monitors = Native.GetDisplays().Count;
+        MonitorRow.Visibility = monitors > 1 ? Visibility.Visible : Visibility.Collapsed;
+        for (int i = 0; i < monitors && monitors > 1; i++)
+        {
+            int index = i;
+            Border chip = MakeChip(i == 0 ? "Principal" : (i + 1).ToString(), () =>
+            {
+                if (index != _settings.Monitor) RequestMove(() => _settings.Monitor = index);
+            });
+            MonitorChips.Children.Add(chip);
+            _monitorChips.Add((chip, i));
+        }
+
+        UpdateBehaviorControls();
+    }
+
+    private void UpdateBehaviorControls()
+    {
+        // Valores gravados que não batem com nenhum botão caem no mais próximo.
+        int delay = _settings.OpenDelayMs <= 75 ? 0 : _settings.OpenDelayMs <= 275 ? 150 : 400;
+        foreach (var (chip, ms) in _delayChips) StyleChip(chip, ms == delay);
+        foreach (var (chip, index) in _monitorChips) StyleChip(chip, index == _settings.Monitor);
+        PeekToggle.IsChecked = _settings.PeekOnTrackChange;
+    }
+
+    private void OnPeekToggleClick(object sender, RoutedEventArgs e)
+    {
+        _settings.PeekOnTrackChange = PeekToggle.IsChecked == true;
+        _settings.Save();
+    }
+
     // ---------- Configurações: aparência ----------
 
     // Vidro/Fosco estão desligados: no teste, o desfoque do DWM cobriu o quadrado inteiro da janela
@@ -624,7 +934,7 @@ public partial class MainWindow : Window
             var dot = new Ellipse { Width = 20, Height = 20, Fill = Frozen(hex) };
             var area = new Border
             {
-                Width = 30,
+                Width = 28,
                 Height = 28,
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
@@ -754,6 +1064,7 @@ public partial class MainWindow : Window
     {
         SetText(ClockText, DateTime.Now.ToString("HH:mm"));
         if (_open.Target != 0 && ReferenceEquals(_view, MainView)) UpdateProgress();
+        TickTimer();
 
         // Recolhido: consulta o sistema só a cada 5 s. A leitura roda fora da thread
         // da interface para nunca travar a animação.
@@ -762,11 +1073,12 @@ public partial class MainWindow : Window
 
         _infoBusy = true;
         bool wantMixer = _open.Target != 0 && ReferenceEquals(_view, VolumeView);
+        bool wantDetails = _open.Target != 0 && ReferenceEquals(_view, SystemView);
         Task.Run(() =>
         {
             var battery = SystemInfo.GetBattery();
             var volume = SystemInfo.GetVolume();
-            var metrics = SystemInfo.GetMetrics();
+            var metrics = SystemInfo.GetMetrics(wantDetails);
             var mixer = wantMixer ? AudioMixer.GetSnapshot() : null;
             Dispatcher.BeginInvoke(() =>
             {
@@ -952,6 +1264,69 @@ public partial class MainWindow : Window
         {
             TempPanel.Visibility = Visibility.Collapsed;
         }
+
+        if (!m.HasDetails) return;
+
+        SetText(NetDownText, FormatRate(m.DownloadBytesPerSecond));
+        SetText(NetUpText, FormatRate(m.UploadBytesPerSecond));
+        for (int i = 0; i < _processRows.Count; i++)
+        {
+            var (name, cpu, mem) = _processRows[i];
+            bool has = i < m.TopProcesses.Count;
+            SetText(name, has ? m.TopProcesses[i].Name : "");
+            SetText(cpu, has ? $"{m.TopProcesses[i].CpuPercent:0.0}%" : "");
+            SetText(mem, has ? FormatMemory(m.TopProcesses[i].MemoryMb) : "");
+        }
+    }
+
+    private static string FormatRate(double bytesPerSecond) => bytesPerSecond >= 1024 * 1024
+        ? $"{bytesPerSecond / (1024 * 1024):0.0} MB/s"
+        : $"{bytesPerSecond / 1024:0} KB/s";
+
+    private static string FormatMemory(double megabytes) =>
+        megabytes >= 1024 ? $"{megabytes / 1024:0.0} GB" : $"{megabytes:0} MB";
+
+    /// <summary>Três linhas fixas (nome | CPU | memória) para os processos mais pesados.</summary>
+    private void BuildProcessRows()
+    {
+        var muted = (Brush)FindResource("Muted");
+        for (int i = 0; i < 3; i++)
+        {
+            var row = new Grid { Height = 20 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
+
+            var name = new TextBlock
+            {
+                Foreground = Brushes.White,
+                FontSize = 11.5,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var cpu = new TextBlock
+            {
+                Foreground = muted,
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var mem = new TextBlock
+            {
+                Foreground = muted,
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(cpu, 1);
+            Grid.SetColumn(mem, 2);
+            row.Children.Add(name);
+            row.Children.Add(cpu);
+            row.Children.Add(mem);
+
+            ProcessList.Children.Add(row);
+            _processRows.Add((name, cpu, mem));
+        }
     }
 
     /// <summary>Preenche o anel (traço tracejado: um único traço com o comprimento do percentual).</summary>
@@ -1024,9 +1399,31 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(ArtBrush.ImageSource, state.Art)) ArtBrush.ImageSource = state.Art;
         ArtBorder.Visibility = state.Art is null ? Visibility.Collapsed : Visibility.Visible;
 
+        // Com mais de uma fonte aberta, mostra de qual app vem e oferece a troca.
+        bool manySources = state.HasSession && state.SourceCount > 1;
+        SourceButton.Visibility = manySources ? Visibility.Visible : Visibility.Collapsed;
+        SourceButton.ToolTip = $"Fonte: {state.SourceName} (clique para trocar)";
+        if (manySources && state.SourceName.Length > 0)
+        {
+            ArtistText.Text = string.IsNullOrWhiteSpace(state.Artist)
+                ? state.SourceName
+                : $"{state.Artist} · {state.SourceName}";
+            ArtistText.Visibility = Visibility.Visible;
+        }
+
         _mediaState = state;
         UpdateProgress();
+        UpdatePillIndicators();
+
+        // Faixa nova tocando: dá uma espiada rápida (não vale para a primeira leitura ao iniciar o app).
+        string trackKey = state.HasSession ? $"{state.Title}\n{state.Artist}" : "";
+        bool newTrack = _lastTrackKey is not null && trackKey != _lastTrackKey
+                        && state.IsPlaying && !string.IsNullOrWhiteSpace(state.Title);
+        _lastTrackKey = trackKey;
+        if (newTrack && _settings.PeekOnTrackChange && _open.Target == 0) Peek(MainView, 2.5);
     }
+
+    private void OnCycleSource(object sender, RoutedEventArgs e) => _media.CycleSource();
 
     // ---------- Progresso da faixa ----------
 

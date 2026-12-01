@@ -5,10 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace DynamicIsland;
 
@@ -207,14 +204,7 @@ public static class AudioMixer
                     string? description = FileVersionInfo.GetVersionInfo(path).FileDescription;
                     if (!string.IsNullOrWhiteSpace(description)) name = description;
 
-                    using var raw = System.Drawing.Icon.ExtractAssociatedIcon(path);
-                    if (raw is not null)
-                    {
-                        var bitmap = Imaging.CreateBitmapSourceFromHIcon(
-                            raw.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                        bitmap.Freeze();
-                        icon = bitmap;
-                    }
+                    icon = Native.GetFileIcon(path);
                 }
             }
             catch
@@ -222,6 +212,7 @@ public static class AudioMixer
             }
 
             var info = new ProcessInfo(key, name, icon);
+            if (ProcessCache.Count > 200) ProcessCache.Clear(); // PIDs são reciclados pelo Windows
             ProcessCache[pid] = info;
             return info;
         }

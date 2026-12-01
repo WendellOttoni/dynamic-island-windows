@@ -1,32 +1,41 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
 
 namespace DynamicIsland;
+
+public sealed record ProcessUsage(string Name, double CpuPercent, double MemoryMb);
 
 public sealed record SystemMetrics(
     double CpuPercent,
     double MemUsedGb, double MemTotalGb,
     string DiskName, double DiskFreeGb, double DiskTotalGb,
-    double? TemperatureC);
+    double? TemperatureC)
+{
+    /// <summary>Rede e processos só são lidos quando a página Sistema está visível.</summary>
+    public bool HasDetails { get; init; }
+    public double DownloadBytesPerSecond { get; init; }
+    public double UploadBytesPerSecond { get; init; }
+    public IReadOnlyList<ProcessUsage> TopProcesses { get; init; } = Array.Empty<ProcessUsage>();
+}
 
-/// <summary>Leituras rápidas do sistema: bateria e volume principal.</summary>
+/// <summary>Leituras rápidas do sistema: bateria, volume, CPU, memória, disco, rede e processos.</summary>
 public static class SystemInfo
 {
+    // ---------- Bateria e volume ----------
+
     /// <summary>Retorna null quando o computador não tem bateria.</summary>
     public static (int Percent, bool Charging)? GetBattery()
     {
-        var status = SystemInformation.PowerStatus;
-        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery)
-            || status.BatteryChargeStatus == BatteryChargeStatus.Unknown
-            || status.BatteryLifePercent > 1f)
+        if (!GetSystemPowerStatus(out SYSTEM_POWER_STATUS status)) return null;
+        if ((status.BatteryFlag & 128) != 0 || status.BatteryFlag == 255 || status.BatteryLifePercent > 100)
             return null;
 
-        int percent = (int)Math.Round(status.BatteryLifePercent * 100);
-        bool charging = status.PowerLineStatus == PowerLineStatus.Online;
-        return (percent, charging);
+        return (status.BatteryLifePercent, status.ACLineStatus == 1);
     }
 
     /// <summary>Retorna null se não houver dispositivo de saída de áudio.</summary>
@@ -70,7 +79,8 @@ public static class SystemInfo
     private static PerformanceCounter[]? _tempCounters;
     private static bool _tempUnavailable;
 
-    public static SystemMetrics GetMetrics()
+    /// <param name="includeDetails">Inclui velocidade de rede e processos mais pesados (leituras mais caras).</param>
+    public static SystemMetrics GetMetrics(bool includeDetails)
     {
         lock (MetricsGate)
         {
@@ -107,7 +117,23 @@ public static class SystemInfo
                 // Unidade inacessível: mostra zerado.
             }
 
-            return new SystemMetrics(_lastCpu, memUsed, memTotal, diskName, diskFree, diskTotal, ReadTemperature());
+            var metrics = new SystemMetrics(_lastCpu, memUsed, memTotal, diskName, diskFree, diskTotal, ReadTemperature());
+            if (!includeDetails)
+            {
+                // Sem alguém olhando, descarta as amostras para a próxima leitura recomeçar limpa.
+                _netTimestamp = 0;
+                _processTimestamp = 0;
+                return metrics;
+            }
+
+            (double down, double up) = ReadNetworkSpeed();
+            return metrics with
+            {
+                HasDetails = true,
+                DownloadBytesPerSecond = down,
+                UploadBytesPerSecond = up,
+                TopProcesses = ReadTopProcesses(),
+            };
         }
     }
 
@@ -142,6 +168,110 @@ public static class SystemInfo
         _tempUnavailable = true;
         return null;
     }
+
+    // ---------- Rede ----------
+
+    private static long _netTimestamp, _prevReceived, _prevSent;
+
+    private static (double Down, double Up) ReadNetworkSpeed()
+    {
+        long received = 0, sent = 0;
+        try
+        {
+            foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+
+                // Adaptadores virtuais repetem o tráfego do adaptador físico e dobrariam a conta.
+                string description = nic.Description;
+                if (description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+                    || description.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                IPInterfaceStatistics stats = nic.GetIPStatistics();
+                received += stats.BytesReceived;
+                sent += stats.BytesSent;
+            }
+        }
+        catch
+        {
+            return (0, 0);
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        double seconds = _netTimestamp == 0 ? 0 : (now - _netTimestamp) / (double)Stopwatch.Frequency;
+        double down = seconds > 0 ? Math.Max(0, received - _prevReceived) / seconds : 0;
+        double up = seconds > 0 ? Math.Max(0, sent - _prevSent) / seconds : 0;
+
+        (_netTimestamp, _prevReceived, _prevSent) = (now, received, sent);
+        return (down, up);
+    }
+
+    // ---------- Processos ----------
+
+    private static long _processTimestamp;
+    private static Dictionary<int, TimeSpan> _prevProcessCpu = new();
+    private static IReadOnlyList<ProcessUsage> _lastTop = Array.Empty<ProcessUsage>();
+
+    /// <summary>Os 3 programas que mais usaram CPU desde a última amostra (agrupados por nome).</summary>
+    private static IReadOnlyList<ProcessUsage> ReadTopProcesses()
+    {
+        long now = Stopwatch.GetTimestamp();
+        double seconds = _processTimestamp == 0 ? 0 : (now - _processTimestamp) / (double)Stopwatch.Frequency;
+        if (_processTimestamp != 0 && seconds < 1.8) return _lastTop; // varrer processos é caro: no máx. a cada ~2 s
+
+        var current = new Dictionary<int, TimeSpan>();
+        var usage = new Dictionary<string, (double Cpu, double Mem)>();
+
+        foreach (Process process in Process.GetProcesses())
+        {
+            try
+            {
+                if (process.Id == 0) continue; // "Idle"
+
+                TimeSpan cpu = process.TotalProcessorTime; // falha para processos protegidos
+                current[process.Id] = cpu;
+
+                double delta = _prevProcessCpu.TryGetValue(process.Id, out TimeSpan before)
+                    ? Math.Max(0, (cpu - before).TotalSeconds)
+                    : 0;
+                usage.TryGetValue(process.ProcessName, out var total);
+                usage[process.ProcessName] = (total.Cpu + delta, total.Mem + process.WorkingSet64 / (1024.0 * 1024));
+            }
+            catch
+            {
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        double capacity = seconds * Environment.ProcessorCount;
+        _lastTop = usage
+            .Select(u => new ProcessUsage(u.Key, capacity > 0 ? 100 * u.Value.Cpu / capacity : 0, u.Value.Mem))
+            .OrderByDescending(p => p.CpuPercent)
+            .ThenByDescending(p => p.MemoryMb)
+            .Take(3)
+            .ToList();
+
+        _prevProcessCpu = current;
+        _processTimestamp = now;
+        return _lastTop;
+    }
+
+    // ---------- P/Invoke e COM ----------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag;
+        public uint BatteryLifeTime, BatteryFullLifeTime;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
 
     [DllImport("kernel32.dll")]
     private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);

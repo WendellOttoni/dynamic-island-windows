@@ -25,6 +25,15 @@ public sealed class AppSettings
     /// <summary>0 = fundo opaco … 0,85 = quase invisível.</summary>
     public double Transparency { get; set; } = 0.06;
 
+    /// <summary>Quanto tempo o mouse precisa ficar na borda antes de o cartão abrir (evita aberturas acidentais).</summary>
+    public int OpenDelayMs { get; set; } = 150;
+
+    /// <summary>Abre o cartão por alguns segundos quando a música muda.</summary>
+    public bool PeekOnTrackChange { get; set; } = true;
+
+    /// <summary>Índice do monitor (0 = principal).</summary>
+    public int Monitor { get; set; }
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "DynamicIsland", "settings.json");
