@@ -1,0 +1,58 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace DynamicIsland;
+
+public enum DockSide { Left, Top, Right, Bottom }
+
+/// <summary>Posição ao longo da borda: início (cima/esquerda), centro ou fim (baixo/direita).</summary>
+public enum EdgeAlign { Start, Center, End }
+
+/// <summary>
+/// Sólido: sem desfoque. Vidro: desfoque leve do que está atrás. Fosco: desfoque forte (acrílico).
+/// O quanto se vê através do fundo é controlado à parte, por <see cref="AppSettings.Transparency"/>.
+/// </summary>
+public enum IslandEffect { Solid, Glass, Frosted }
+
+public sealed class AppSettings
+{
+    public DockSide Dock { get; set; } = DockSide.Right;
+    public EdgeAlign Align { get; set; } = EdgeAlign.Center;
+    public IslandEffect Effect { get; set; } = IslandEffect.Solid;
+    public string Color { get; set; } = "#121212";
+
+    /// <summary>0 = fundo opaco … 0,85 = quase invisível.</summary>
+    public double Transparency { get; set; } = 0.06;
+
+    private static string FilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "DynamicIsland", "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch
+        {
+            // Arquivo corrompido: volta ao padrão.
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+        }
+        catch
+        {
+            // Sem permissão de escrita: a escolha vale só para esta sessão.
+        }
+    }
+}

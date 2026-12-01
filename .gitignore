@@ -1,0 +1,11 @@
+# Saídas de compilação
+bin/
+obj/
+publicado/
+publish/
+
+# Arquivos de IDE e do usuário
+.vs/
+.idea/
+*.user
+*.suo
