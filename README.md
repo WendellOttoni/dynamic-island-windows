@@ -1,9 +1,26 @@
 # Dynamic Island para Windows
 
+<p align="center">
+  <img src="docs/screenshots/midia.png" width="420" alt="Cartão aberto na página de mídia, com faixa, progresso e controles">
+</p>
+
 Um hub flutuante minimalista, inspirado na Dynamic Island, que fica escondido na borda da tela do Windows como uma pequena pílula e se expande com animação de mola quando o mouse encosta nela.
 
 Não tem barra de título, não aparece na barra de tarefas nem no Alt+Tab, e não rouba o foco da janela em que você está trabalhando.
 
+## Telas
+
+| Recolhida na borda | Sistema |
+|:---:|:---:|
+| <img src="docs/screenshots/pilula.png" width="300" alt="Pílula recolhida na borda direita, acesa em verde com música tocando"> | <img src="docs/screenshots/sistema.png" width="340" alt="Página Sistema com CPU, memória, disco, rede e processos"> |
+| **Volume** | **Timer** |
+| <img src="docs/screenshots/volume.png" width="340" alt="Página Volume com controle geral e por aplicativo"> | <img src="docs/screenshots/timer.png" width="340" alt="Página Timer com durações prontas"> |
+
+<p align="center">
+  <img src="docs/screenshots/configuracoes.png" width="340" alt="Tela de configurações com posição, cor, transparência e opções de comportamento">
+</p>
+
+As imagens usam dados de exemplo e são geradas pelo próprio aplicativo (veja [Gerar as imagens](#gerar-as-imagens)).
 ## Recursos
 
 - **Mídia** — título, artista e capa do que estiver tocando no Windows (Spotify, navegadores, players), com Voltar / Play-Pause / Avançar, barra de progresso clicável e troca de fonte quando há mais de um app tocando.
@@ -54,6 +71,15 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 O executável não é assinado digitalmente; o Windows SmartScreen pode exibir um aviso na primeira execução.
 
+## Gerar as imagens
+
+As capturas deste README não são tiradas da tela. O aplicativo tem um modo que desenha cada página direto em arquivos PNG, com dados de exemplo e sem exibir nada:
+
+```powershell
+dotnet build -c Release
+.\bin\Release\net10.0-windows10.0.19041.0\DynamicIsland.exe --screenshots docs\screenshots
+```
+
 ## Configurações
 
 As preferências ficam em `%AppData%\DynamicIsland\settings.json`. A opção "Iniciar com o Windows" grava o caminho do executável em uso na chave `Run` do usuário atual (não exige administrador).
@@ -73,6 +99,7 @@ As preferências ficam em `%AppData%\DynamicIsland\settings.json`. A opção "In
 | Arquivo | Responsabilidade |
 |---|---|
 | `MainWindow.xaml` / `.cs` | Janela, animação de mola, páginas e configurações |
+| `MainWindow.Screenshots.cs` | Geração das imagens do README com dados de exemplo |
 | `MediaService.cs` | Sessão de mídia do Windows (SMTC) |
 | `AudioMixer.cs` | Volume geral e por aplicativo (Core Audio) |
 | `SystemInfo.cs` | Bateria, volume, CPU, memória, disco e temperatura |

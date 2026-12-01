@@ -39,7 +39,8 @@ public partial class MainWindow : Window
     private bool _animating;
     private readonly Stopwatch _frameClock = new();
 
-    private readonly AppSettings _settings = AppSettings.Load();
+    private readonly AppSettings _settings;
+    private readonly bool _demo; // modo de geração de imagens: sem timers, sem dados reais, fora da tela
     private readonly MediaService _media = new();
     private readonly DispatcherTimer _mouseTimer;
     private readonly DispatcherTimer _infoTimer;
@@ -82,8 +83,10 @@ public partial class MainWindow : Window
     private int _infoTick;
     private bool _infoBusy;
 
-    public MainWindow()
+    public MainWindow(bool demo = false)
     {
+        _demo = demo;
+        _settings = demo ? new AppSettings() : AppSettings.Load();
         InitializeComponent();
         _view = _page = MainView;
         _cardW.Snap(MainView.Width);
@@ -137,6 +140,12 @@ public partial class MainWindow : Window
         _dpi = VisualTreeHelper.GetDpi(this).DpiScaleX; // caches nítidos em telas com escala
         MainCache.RenderAtScale = SystemCache.RenderAtScale = VolumeCache.RenderAtScale =
             TimerCache.RenderAtScale = SettingsCache.RenderAtScale = _dpi;
+
+        if (_demo)
+        {
+            ApplyAppearance();
+            return;
+        }
 
         AnchorWindow();
         ApplyAppearance();
@@ -1153,7 +1162,7 @@ public partial class MainWindow : Window
     {
         var root = new Grid { Height = 28 };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
 
