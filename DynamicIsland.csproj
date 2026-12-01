@@ -10,6 +10,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>DynamicIsland</AssemblyName>
     <RootNamespace>DynamicIsland</RootNamespace>
+    <Version>0.1.0</Version>
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
   </PropertyGroup>
 

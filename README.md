@@ -16,10 +16,16 @@ Não tem barra de título, não aparece na barra de tarefas nem no Alt+Tab, e n�
 
 O cartão ajusta o próprio tamanho ao conteúdo de cada página. Para trocar de página, use os pontinhos no rodapé do cartão ou a rodinha do mouse.
 
+## Download
+
+Baixe o `DynamicIsland.exe` na página de [Releases](https://github.com/WendellOttoni/dynamic-island-windows/releases) e execute. É um arquivo único, para Windows 10/11 de 64 bits, que não exige instalar o .NET.
+
+O executável não é assinado digitalmente; o Windows SmartScreen pode exibir um aviso na primeira execução ("Mais informações" → "Executar assim mesmo").
+
 ## Requisitos
 
 - Windows 10 (versão 2004 ou mais recente) ou Windows 11
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) para compilar
+- [.NET 10 SDK](https://dotnet.microsoft.com/download), apenas para compilar a partir do código
 
 ## Compilar e executar
 
@@ -53,6 +59,10 @@ As preferências ficam em `%AppData%\DynamicIsland\settings.json`. A opção "In
 - Os efeitos de desfoque (vidro/fosco) estão desativados no código: o desfoque do sistema não acompanha o formato do cartão na técnica de janela atual.
 - Voltar/Avançar e a barra de progresso dependem do que o aplicativo de mídia informa ao Windows; alguns sites não informam duração nem aceitam o comando de pular.
 - Navegadores aparecem como um único item no volume por aplicativo (o Windows enxerga o processo, não a aba).
+
+## Licença
+
+[MIT](LICENSE)
 
 ## Estrutura
 
