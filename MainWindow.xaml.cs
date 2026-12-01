@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _trimTimer;
     private string? _lastTrackKey;
     private bool _glowOn;
+    private int _nudgeIndex;
     private readonly List<(Border Chip, int Value)> _delayChips = new();
     private readonly List<(Border Chip, int Value)> _monitorChips = new();
     private readonly List<(Border Chip, int Value)> _presetChips = new();
@@ -314,7 +315,7 @@ public partial class MainWindow : Window
         StartAnimation();
     }
 
-    /// <summary>Abre o cartão sozinho por alguns segundos em uma tela específica (troca de faixa, fim do timer).</summary>
+    /// <summary>Abre o cartão sozinho por alguns segundos em uma tela específica (fim do timer).</summary>
     private void Peek(FrameworkElement view, double seconds)
     {
         if (_suppressed || _pendingMove is not null) return;
@@ -852,12 +853,12 @@ public partial class MainWindow : Window
         int delay = _settings.OpenDelayMs <= 75 ? 0 : _settings.OpenDelayMs <= 275 ? 150 : 400;
         foreach (var (chip, ms) in _delayChips) StyleChip(chip, ms == delay);
         foreach (var (chip, index) in _monitorChips) StyleChip(chip, index == _settings.Monitor);
-        PeekToggle.IsChecked = _settings.PeekOnTrackChange;
+        PeekToggle.IsChecked = _settings.NudgeOnTrackChange;
     }
 
     private void OnPeekToggleClick(object sender, RoutedEventArgs e)
     {
-        _settings.PeekOnTrackChange = PeekToggle.IsChecked == true;
+        _settings.NudgeOnTrackChange = PeekToggle.IsChecked == true;
         _settings.Save();
     }
 
@@ -1415,12 +1416,54 @@ public partial class MainWindow : Window
         UpdateProgress();
         UpdatePillIndicators();
 
-        // Faixa nova tocando: dá uma espiada rápida (não vale para a primeira leitura ao iniciar o app).
+        // Faixa nova tocando: a pílula dá um aviso discreto, sem abrir o cartão
+        // (não vale para a primeira leitura ao iniciar o app).
         string trackKey = state.HasSession ? $"{state.Title}\n{state.Artist}" : "";
         bool newTrack = _lastTrackKey is not null && trackKey != _lastTrackKey
                         && state.IsPlaying && !string.IsNullOrWhiteSpace(state.Title);
         _lastTrackKey = trackKey;
-        if (newTrack && _settings.PeekOnTrackChange && _open.Target == 0) Peek(MainView, 2.5);
+        if (newTrack && _settings.NudgeOnTrackChange) NudgePill();
+    }
+
+    /// <summary>
+    /// Aviso sutil com a ilha recolhida: alterna entre pulinho, vibrada e esticada, com um flash rápido.
+    /// Nada abre e nada recebe foco; são só transformações visuais na pílula.
+    /// </summary>
+    private void NudgePill()
+    {
+        if (_suppressed || _open.Target != 0 || _open.Value != 0) return;
+
+        bool vertical = IsVerticalDock;
+        double inward = _settings.Dock is DockSide.Right or DockSide.Bottom ? -1 : 1; // para dentro da tela
+        static KeyTime At(double ms) => KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms));
+
+        var frames = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        switch (_nudgeIndex++ % 3)
+        {
+            case 0: // pulinho: afasta da borda e volta quicando
+                frames.KeyFrames.Add(new EasingDoubleKeyFrame(12 * inward, At(110), new CubicEase { EasingMode = EasingMode.EaseOut }));
+                frames.KeyFrames.Add(new EasingDoubleKeyFrame(0, At(700), new BounceEase { Bounces = 2, Bounciness = 2.2, EasingMode = EasingMode.EaseOut }));
+                NudgeShift.BeginAnimation(vertical ? TranslateTransform.XProperty : TranslateTransform.YProperty, frames);
+                break;
+
+            case 1: // vibrada: treme ao longo da borda, perdendo força
+                double[] offsets = { -4, 4, -3, 3, -1.5, 0 };
+                for (int i = 0; i < offsets.Length; i++)
+                    frames.KeyFrames.Add(new LinearDoubleKeyFrame(offsets[i], At(70 * (i + 1))));
+                NudgeShift.BeginAnimation(vertical ? TranslateTransform.YProperty : TranslateTransform.XProperty, frames);
+                break;
+
+            default: // esticada: cresce no comprimento e volta como elástico
+                frames.KeyFrames.Add(new EasingDoubleKeyFrame(1.35, At(140), new CubicEase { EasingMode = EasingMode.EaseOut }));
+                frames.KeyFrames.Add(new EasingDoubleKeyFrame(1, At(750), new ElasticEase { Oscillations = 2, Springiness = 4, EasingMode = EasingMode.EaseOut }));
+                NudgeScale.BeginAnimation(vertical ? ScaleTransform.ScaleYProperty : ScaleTransform.ScaleXProperty, frames);
+                break;
+        }
+
+        var flash = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        flash.KeyFrames.Add(new LinearDoubleKeyFrame(0.9, At(100)));
+        flash.KeyFrames.Add(new EasingDoubleKeyFrame(0, At(750), new CubicEase { EasingMode = EasingMode.EaseOut }));
+        PillFlash.BeginAnimation(OpacityProperty, flash);
     }
 
     private void OnCycleSource(object sender, RoutedEventArgs e) => _media.CycleSource();

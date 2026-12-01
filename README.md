@@ -10,7 +10,7 @@ Não tem barra de título, não aparece na barra de tarefas nem no Alt+Tab, e n�
 - **Sistema** — CPU, memória e disco em anéis, velocidade de download/upload e os três programas que mais usam CPU. A temperatura aparece apenas em máquinas que a expõem ao Windows sem driver adicional.
 - **Volume** — volume geral e de cada aplicativo que está emitindo áudio, com silenciar individual.
 - **Timer** — contagem regressiva com durações prontas; avisa com som e abre o cartão ao terminar.
-- **Pílula viva** — recolhida, a pílula pulsa quando há música tocando e mostra o tempo restante do timer. Ao trocar de faixa, o cartão abre sozinho por alguns segundos (opcional).
+- **Pílula viva** — recolhida, a pílula pulsa quando há música tocando e mostra o tempo restante do timer. Ao trocar de faixa, ela avisa com uma animação curta (pulinho, vibrada ou esticada), sem abrir o cartão (opcional).
 - **Posição configurável** — 12 pontos de ancoragem (início, centro e fim de cada borda) e escolha de monitor, com a animação crescendo a partir da borda escolhida.
 - **Aparência** — cor de fundo e nível de transparência.
 - **Discreta** — some sozinha quando há um app em tela cheia, e o atraso de abertura (ajustável) evita que ela abra quando o mouse só passa pela borda.

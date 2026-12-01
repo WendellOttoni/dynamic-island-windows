@@ -206,7 +206,14 @@
         </Grid>
 
         <Grid x:Name="Island" HorizontalAlignment="Left" VerticalAlignment="Top"
-              Width="8" Height="80" ClipToBounds="True">
+              Width="8" Height="80" ClipToBounds="True" RenderTransformOrigin="0.5,0.5">
+            <!-- Usado só pelos avisos sutis da pílula (pulinho, vibrada, esticada) -->
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="NudgeScale" />
+                    <TranslateTransform x:Name="NudgeShift" />
+                </TransformGroup>
+            </Grid.RenderTransform>
             <Border x:Name="IslandBg" Background="#F0121212" CornerRadius="4" />
             <!-- Reflexo no topo, só nos efeitos de vidro -->
             <Border x:Name="IslandSheen" CornerRadius="4" Visibility="Collapsed" IsHitTestVisible="False">
@@ -224,6 +231,7 @@
                         Opacity="0" Visibility="Collapsed" />
                 <Border x:Name="PillTimer" Margin="1.5" CornerRadius="3" Background="#FFC857"
                         Visibility="Collapsed" />
+                <Border x:Name="PillFlash" CornerRadius="4" Background="White" Opacity="0" />
             </Grid>
 
             <!-- Cada "tela" fica no Canvas com seu tamanho natural; o cartão anima até esse tamanho. -->
@@ -580,8 +588,9 @@
                                     VerticalAlignment="Center" />
                     </Grid>
                     <Grid Margin="20,4,20,0" Height="28">
-                        <TextBlock Text="Mostrar ao trocar de faixa" Foreground="White" FontSize="12"
-                                   VerticalAlignment="Center" />
+                        <TextBlock Text="Avisar ao trocar de faixa" Foreground="White" FontSize="12"
+                                   VerticalAlignment="Center"
+                                   ToolTip="A pílula faz uma animação curta quando a música muda (o cartão não abre)" />
                         <CheckBox x:Name="PeekToggle" Style="{StaticResource ToggleSwitch}"
                                   HorizontalAlignment="Right" Click="OnPeekToggleClick" />
                     </Grid>
