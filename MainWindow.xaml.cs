@@ -150,6 +150,8 @@ public partial class MainWindow : Window
         AnchorWindow();
         ApplyAppearance();
         UpdateIndicators();
+        InitVideo();
+        InitBrowser();
 
         _mouseTimer.Start();
         _infoTimer.Start();
@@ -274,7 +276,11 @@ public partial class MainWindow : Window
     {
         if (_pendingMove is not null) return; // no meio de uma troca de posição
 
-        if (++_mouseTick % 16 == 0) UpdateFullscreenState(); // a cada ~0,5 s
+        if (++_mouseTick % 16 == 0) // a cada ~0,5 s
+        {
+            UpdateFullscreenState();
+            TickVideo();
+        }
         if (_suppressed) return;
 
         if (!GetCursorPos(out POINT cursor) || !GetWindowRect(_hwnd, out RECT win)) return;
@@ -308,7 +314,7 @@ public partial class MainWindow : Window
         Rect card = IslandRect(_cardW.Target, _cardH.Target, EdgeGap);
         card.Inflate(HoverPadding + EdgeGap, HoverPadding + EdgeGap);
 
-        if (card.Contains(mouse) || DateTime.UtcNow < _holdOpenUntil)
+        if (card.Contains(mouse) || DateTime.UtcNow < _holdOpenUntil || VideoPinned)
         {
             _mouseLeftAt = null;
         }
@@ -332,6 +338,7 @@ public partial class MainWindow : Window
             UpdateIndicators();
         }
         UpdatePillIndicators();
+        UpdateVideoPlacement(); // ao recolher, o vídeo some já no primeiro instante
         StartAnimation();
     }
 
@@ -360,6 +367,7 @@ public partial class MainWindow : Window
             if (_open.Target != 0) SetExpanded(false);
         }
         Root.Visibility = fullscreen ? Visibility.Hidden : Visibility.Visible;
+        UpdateVideoPlacement();
     }
 
     // ---------- Telas ----------
@@ -589,6 +597,7 @@ public partial class MainWindow : Window
         PillLayer.Opacity = 1 - Math.Clamp(p * 4, 0, 1); // some logo no começo da abertura
         ViewHost.Opacity = Math.Clamp((p - 0.35) / 0.5, 0, 1);
         ViewHost.IsHitTestVisible = p > 0.9;
+        UpdateVideoPlacement();
     }
 
     private static void PlaceView(FrameworkElement view, double width, double height, double fx, double fy)
@@ -892,6 +901,7 @@ public partial class MainWindow : Window
         foreach (var (chip, ms) in _delayChips) StyleChip(chip, ms == delay);
         foreach (var (chip, index) in _monitorChips) StyleChip(chip, index == _settings.Monitor);
         PeekToggle.IsChecked = _settings.NudgeOnTrackChange;
+        VideoToggle.IsChecked = _settings.VideoInIsland;
     }
 
     private void OnPeekToggleClick(object sender, RoutedEventArgs e)

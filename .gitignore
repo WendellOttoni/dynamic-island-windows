@@ -10,3 +10,4 @@ publish/
 *.user
 *.suo
 quadros/
+.playwright-mcp/

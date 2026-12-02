@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Dynamic Island - ponte do navegador",
+  "version": "0.1.0",
+  "description": "Opcional. Liga o navegador ao app Dynamic Island: abre o picture-in-picture pelo cartão e informa os vídeos de cada aba.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlPdJGxBPwXvVvZU7BGC/sISVHTQIlXQ/5F+/yTpZZmk28tO59zmUpgdqih6QW3L3CfI0QORmgn5GDmyoPHdYT7fKae22rXqEY5dV0eCXRsdlGpXwuQJf+ThZ9nFt8K6ayP8z2twN5VGF9qmOMMLzdXmOuHNZ/nlPo2d8IpHt74C8+i2ljsf/lLkP2R/QwTnH+liZ3VH9YsERn3Ze6wTpaBLs2RTPRyYXxYjRevYg6yplQPaQ3rzmphdjIbpFpZJX9LCgMDKjHTc2qhJjdHtQvMmPWKUJdSuutzrZjhUTZiBp8KJtLrzlTEzzmUK1GKQfd+0Lg/mRsFSgHGNtBPnRLQIDAQAB",
+  "permissions": ["scripting", "tabs", "debugger", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>DynamicIsland</AssemblyName>
     <RootNamespace>DynamicIsland</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
 
@@ -17,5 +17,11 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
+
+  <!-- Extensão opcional do navegador: vai dentro do executável, que a extrai para uma pasta quando pedido. -->
+  <ItemGroup>
+    <None Remove="extension\**" />
+    <EmbeddedResource Include="extension\**" LogicalName="extension/%(Filename)%(Extension)" />
+  </ItemGroup>
 
 </Project>

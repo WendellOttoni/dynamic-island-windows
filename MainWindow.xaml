@@ -252,7 +252,31 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
+
+                        <!-- Vídeo do navegador (picture-in-picture): só aparece enquanto há um capturado.
+                             A imagem é uma janelinha à parte posicionada sobre o VideoSlot (ver PipCapture). -->
+                        <StackPanel x:Name="VideoPanel" Grid.Row="1" Margin="0,10,0,-6" Visibility="Collapsed">
+                            <Border x:Name="VideoSlot" Height="160" CornerRadius="8" Background="Black" />
+                            <Grid Height="28">
+                                <TextBlock Text="Vídeo do navegador" Foreground="{StaticResource Muted}"
+                                           FontSize="10.5" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-6,0">
+                                    <Button x:Name="VideoPinButton" Style="{StaticResource MediaButton}"
+                                            Content="&#xE718;" FontSize="12" Width="28" Height="26" Margin="0"
+                                            Foreground="{StaticResource Muted}"
+                                            ToolTip="Manter o cartão aberto enquanto houver vídeo"
+                                            Click="OnVideoPin" />
+                                    <Button Style="{StaticResource MediaButton}" Content="&#xE8A7;" FontSize="12"
+                                            Width="28" Height="26" Margin="0" Foreground="{StaticResource Muted}"
+                                            ToolTip="Devolver o vídeo à janela do navegador" Click="OnVideoReturn" />
+                                    <Button Style="{StaticResource MediaButton}" Content="&#xE8BB;" FontSize="11"
+                                            Width="28" Height="26" Margin="0" Foreground="{StaticResource Muted}"
+                                            ToolTip="Fechar o picture-in-picture" Click="OnVideoClose" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
 
                         <!-- Indicadores rápidos -->
                         <Grid Grid.Row="0">
@@ -275,7 +299,7 @@
                         </Grid>
 
                         <!-- Faixa atual -->
-                        <Grid Grid.Row="1" Margin="0,12,0,8">
+                        <Grid Grid.Row="2" Margin="0,12,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -283,10 +307,18 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Só aparece com mais de uma fonte de mídia aberta -->
-                            <Button x:Name="SourceButton" Grid.Column="2" Style="{StaticResource MediaButton}"
-                                    Content="&#xE8AB;" FontSize="13" Width="30" Margin="4,0,-6,0"
-                                    Foreground="{StaticResource Muted}" Visibility="Collapsed"
-                                    Click="OnCycleSource" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,0,-6,0">
+                                <!-- Só aparece com a extensão do navegador conectada e um vídeo aberto em alguma aba -->
+                                <Button x:Name="PipButton" Style="{StaticResource MediaButton}"
+                                        Content="&#xE714;" FontSize="13" Width="30" Margin="0"
+                                        Foreground="{StaticResource Muted}" Visibility="Collapsed"
+                                        ToolTip="Mostrar o vídeo aqui (picture-in-picture)"
+                                        Click="OnBringVideo" />
+                                <Button x:Name="SourceButton" Style="{StaticResource MediaButton}"
+                                        Content="&#xE8AB;" FontSize="13" Width="30" Margin="0"
+                                        Foreground="{StaticResource Muted}" Visibility="Collapsed"
+                                        Click="OnCycleSource" />
+                            </StackPanel>
 
                             <Border Width="42" Height="42" CornerRadius="10" Background="#1AFFFFFF">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="16"
@@ -309,7 +341,7 @@
                         </Grid>
 
                         <!-- Progresso da faixa (só aparece quando o app informa a duração) -->
-                        <Grid x:Name="ProgressPanel" Grid.Row="2" Height="22" Visibility="Collapsed">
+                        <Grid x:Name="ProgressPanel" Grid.Row="3" Height="22" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="38" />
                                 <ColumnDefinition Width="*" />
@@ -325,7 +357,7 @@
                         </Grid>
 
                         <!-- Controles -->
-                        <Grid Grid.Row="3">
+                        <Grid Grid.Row="4">
                             <StackPanel x:Name="MainDots" Orientation="Horizontal" HorizontalAlignment="Left"
                                         VerticalAlignment="Center" Margin="-5,0,0,0" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -593,6 +625,26 @@
                                    ToolTip="A pílula faz uma animação curta quando a música muda (o cartão não abre)" />
                         <CheckBox x:Name="PeekToggle" Style="{StaticResource ToggleSwitch}"
                                   HorizontalAlignment="Right" Click="OnPeekToggleClick" />
+                    </Grid>
+                    <Grid Margin="20,4,20,0" Height="28">
+                        <TextBlock Text="Vídeo do navegador na ilha" Foreground="White" FontSize="12"
+                                   VerticalAlignment="Center"
+                                   ToolTip="Ao abrir o picture-in-picture de um vídeo no navegador, ele aparece dentro do cartão" />
+                        <CheckBox x:Name="VideoToggle" Style="{StaticResource ToggleSwitch}"
+                                  HorizontalAlignment="Right" Click="OnVideoToggleClick" />
+                    </Grid>
+                    <Grid Margin="20,4,20,0" Height="28">
+                        <TextBlock Text="Extensão do navegador" Foreground="White" FontSize="12"
+                                   VerticalAlignment="Center"
+                                   ToolTip="Opcional: permite abrir o picture-in-picture pelo cartão. Para instalar, clique na pasta ao lado, abra chrome://extensions no navegador, ative o modo de desenvolvedor e use «Carregar sem compactação» apontando para essa pasta." />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-6,0">
+                            <TextBlock x:Name="ExtensionStatus" Text="Não conectada"
+                                       Foreground="{StaticResource Muted}" FontSize="11"
+                                       VerticalAlignment="Center" />
+                            <Button Style="{StaticResource MediaButton}" Content="&#xE8B7;" FontSize="12"
+                                    Width="28" Height="26" Margin="4,0,0,0" Foreground="{StaticResource Muted}"
+                                    ToolTip="Criar e abrir a pasta da extensão" Click="OnOpenExtensionFolder" />
+                        </StackPanel>
                     </Grid>
                     <Grid Margin="20,4,20,14" Height="28">
                         <TextBlock Text="Iniciar com o Windows" Foreground="White" FontSize="12"

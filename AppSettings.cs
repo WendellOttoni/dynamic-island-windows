@@ -31,6 +31,12 @@ public sealed class AppSettings
     /// <summary>A pílula faz uma animação curta quando a música muda (o cartão não abre).</summary>
     public bool NudgeOnTrackChange { get; set; } = true;
 
+    /// <summary>O picture-in-picture do navegador aparece dentro do cartão em vez de numa janela solta.</summary>
+    public bool VideoInIsland { get; set; } = true;
+
+    /// <summary>Com vídeo na ilha, o cartão fica aberto mesmo com o mouse longe.</summary>
+    public bool PinVideo { get; set; }
+
     /// <summary>Índice do monitor (0 = principal).</summary>
     public int Monitor { get; set; }
 
